@@ -1,62 +1,63 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { apiFetch, UserResponse } from "@/lib/api";
+import { useLocale } from "@/components/LocaleProvider";
 import { LanguageToggle } from "@/components/LanguageToggle";
-import { dictionary, Locale } from "@/lib/i18n";
+import { PlusBrandIcon } from "@/components/Icons";
 
 export default function HomePage() {
-  const [locale, setLocale] = useState<Locale>("fa");
-  const [health, setHealth] = useState<string | null>(null);
-  const t = dictionary[locale];
+  const { t } = useLocale();
+  const router = useRouter();
+  const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("clinic_locale") as Locale | null;
-    if (saved === "fa" || saved === "en") setLocale(saved);
-  }, []);
-
-  const handleLocaleChange = (next: Locale) => {
-    setLocale(next);
-    window.localStorage.setItem("clinic_locale", next);
-  };
-
-  const checkHealth = async () => {
-    try {
-      const res = await fetch("/api/health/ready");
-      setHealth(res.ok ? t.healthy : t.unhealthy);
-    } catch {
-      setHealth(t.unhealthy);
-    }
-  };
+    apiFetch<UserResponse>("/auth/me")
+      .then((me) => {
+        router.replace(me.role === "doctor" ? "/doctor" : "/patient");
+      })
+      .catch(() => {
+        setChecking(false);
+      });
+  }, [router]);
 
   return (
-    <div dir={locale === "fa" ? "rtl" : "ltr"} className="min-h-screen flex flex-col">
-      <header className="border-b border-slate-200 bg-white px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg bg-clinic-700 text-white flex items-center justify-center font-bold">
-            SC
-          </div>
-          <span className="font-semibold text-lg">{t.appName}</span>
+    <main className="min-h-screen flex flex-col bg-[#f3f8f7]">
+      <header className="h-16 bg-white border-b border-[#dbe8e5] px-4 md:px-6 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <span className="w-9 h-9 rounded-[10px] bg-[#0f766e] text-white grid place-items-center">
+            <PlusBrandIcon />
+          </span>
+          <span className="font-bold text-[17px] text-[#10211f]">{t.brand}</span>
         </div>
-        <LanguageToggle locale={locale} onChange={handleLocaleChange} />
+        <LanguageToggle />
       </header>
 
-      <main className="flex-1 flex items-center justify-center p-6">
-        <div className="max-w-lg w-full rounded-2xl border border-slate-200 bg-white p-8 shadow-sm text-center space-y-5">
-          <h1 className="text-2xl font-bold text-slate-900">{t.appName}</h1>
-          <p className="text-slate-600 text-sm">{t.subtitle}</p>
-          <div className="rounded-lg bg-clinic-50 text-clinic-800 px-4 py-2 text-sm font-medium">
-            {t.phaseStatus}
+      <div className="flex-1 flex items-center justify-center p-4">
+        <div className="sc-card p-8 max-w-md w-full text-center space-y-5 shadow-sm">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#d8f1ed] text-[#0f766e] grid place-items-center">
+            <PlusBrandIcon size={28} />
           </div>
-          <button
-            type="button"
-            onClick={checkHealth}
-            className="rounded-lg bg-clinic-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-clinic-800 transition"
-          >
-            {t.checkHealth}
-          </button>
-          {health && <p className="text-sm font-medium text-slate-700">{health}</p>}
+          <div className="space-y-1.5">
+            <h1 className="text-2xl font-bold text-[#10211f]">{t.brand}</h1>
+            <p className="text-sm text-[#4f625f] leading-relaxed">{t.subtitle}</p>
+          </div>
+          {checking ? (
+            <p className="text-xs text-[#4f625f]">{t.loading}</p>
+          ) : (
+            <div className="flex flex-col sm:flex-row gap-3 pt-2">
+              <Link href="/login" className="sc-btn flex-1 no-underline">
+                {t.login}
+              </Link>
+              <Link href="/register" className="sc-btn-ghost flex-1 min-h-[44px] no-underline">
+                {t.register}
+              </Link>
+            </div>
+          )}
         </div>
-      </main>
-    </div>
+      </div>
+    </main>
   );
 }

@@ -1,5 +1,7 @@
+import uuid
 from collections.abc import AsyncGenerator
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -33,6 +35,14 @@ AsyncSessionLocal = async_sessionmaker(
     expire_on_commit=False,
     autoflush=False,
 )
+
+
+async def set_rls_context(db: AsyncSession, *, user_id: uuid.UUID | None, role: str) -> None:
+    uid_str = str(user_id) if user_id else ""
+    await db.execute(
+        text("SELECT set_config('app.user_id', :uid, true), set_config('app.role', :role, true)"),
+        {"uid": uid_str, "role": role},
+    )
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

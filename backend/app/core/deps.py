@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_db
+from app.core.db import get_db, set_rls_context
 from app.core.ratelimit import check_rate_limit, get_client_ip
 from app.core.security import decode_access_token
 from app.models.clinic import Doctor, Patient, User
@@ -43,6 +43,8 @@ async def get_current_user(
     user = res.scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+
+    await set_rls_context(db, user_id=user.id, role=user.role)
 
     if user.role == "patient":
         pat_res = await db.execute(select(Patient.id).where(Patient.user_id == user.id))

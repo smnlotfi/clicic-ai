@@ -1,3 +1,228 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/1.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF,
+    U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/2.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/3.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/1.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF,
+    U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/2.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/3.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/1.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF,
+    U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/2.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/3.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --bg-page: #f3f8f7;
+  --bg-chat: #fafdfc;
+  --bg-card: #ffffff;
+  --border-subtle: #dbe8e5;
+  --border-input: #c5d9d5;
+  --border-ghost: #b6d9d4;
+  --primary: #0f766e;
+  --primary-dark: #0b5c55;
+  --chip-bg: #d8f1ed;
+  --text-main: #10211f;
+  --text-muted: #4f625f;
+}
+
+body {
+  margin: 0;
+  font-family: "Vazirmatn", Tahoma, sans-serif;
+  color: var(--text-main);
+  background: var(--bg-page);
+}
+
+@layer components {
+  .sc-card {
+    background: #ffffff;
+    border: 1px solid #dbe8e5;
+    border-radius: 16px;
+  }
+
+  .sc-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: #0f766e;
+    color: #ffffff;
+    border: 0;
+    border-radius: 12px;
+    padding: 0 16px;
+    min-height: 44px;
+    font-weight: 600;
+    font-size: 14px;
+    transition: background-color 150ms ease, opacity 150ms ease;
+    cursor: pointer;
+  }
+  .sc-btn:hover:not(:disabled) {
+    background: #0b5c55;
+  }
+  .sc-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .sc-btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: #ffffff;
+    color: #0f766e;
+    border: 1px solid #b6d9d4;
+    border-radius: 12px;
+    padding: 0 14px;
+    min-height: 40px;
+    font-weight: 600;
+    font-size: 13px;
+    transition: background-color 150ms ease, border-color 150ms ease;
+    cursor: pointer;
+  }
+  .sc-btn-ghost:hover:not(:disabled) {
+    background: #f3f8f7;
+    border-color: #0f766e;
+  }
+
+  .sc-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 13px;
+    font-weight: 500;
+    background: #d8f1ed;
+    color: #0b5c55;
+  }
+  .sc-chip-warn {
+    background: #fdf0d5;
+    color: #8a5200;
+  }
+  .sc-chip-danger {
+    background: #fde4e1;
+    color: #a3261b;
+  }
+
+  .sc-input {
+    width: 100%;
+    min-height: 44px;
+    border: 1px solid #c5d9d5;
+    border-radius: 12px;
+    padding: 0 12px;
+    font-size: 14px;
+    background: #ffffff;
+    color: #10211f;
+    outline: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+  .sc-input:focus {
+    border-color: #0f766e;
+    box-shadow: 0 0 0 2px #cbe9e4;
+  }
+
+  .sc-slot {
+    min-height: 44px;
+    min-width: 78px;
+    padding: 0 12px;
+    border: 1px solid #b6d9d4;
+    background: #ffffff;
+    color: #0b5c55;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 150ms ease;
+  }
+  .sc-slot:hover:not(:disabled) {
+    border-color: #0f766e;
+    background: #f0fdfa;
+  }
+  .sc-slot-active {
+    background: #0f766e;
+    color: #ffffff;
+    border-color: #0f766e;
+  }
+  .sc-slot-active:hover:not(:disabled) {
+    background: #0b5c55;
+  }
+  .sc-slot:disabled {
+    background: #eef5f4;
+    color: #8a9a97;
+    text-decoration: line-through;
+    cursor: not-allowed;
+  }
+}

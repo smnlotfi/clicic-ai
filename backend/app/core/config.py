@@ -44,12 +44,14 @@ class Settings(BaseSettings):
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
 
-    # Business rules
+    # Business rules & background jobs
     CANCELLATION_MIN_HOURS: int = 24
     MAX_BOOKING_DAYS_AHEAD: int = 60
     MESSAGE_RETENTION_DAYS: int = 90
+    REMINDER_INTERVAL_SECONDS: int = 300
+    TELEGRAM_WEBHOOK_SECRET: str = "dev-telegram-webhook-secret"
 
-    # LLM Provider credentials: one primary (base_url + api_key) and one fallback (base_url + api_key)
+    # LLM Provider credentials
     LLM_BASE_URL: str = ""
     LLM_API_KEY: str = ""
     LLM_FALLBACK_BASE_URL: str = ""

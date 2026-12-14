@@ -2,11 +2,11 @@ import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.models.clinic import Appointment, Doctor, TimeBlock, WorkingHour
+from app.models.clinic import Doctor, WorkingHour
 from app.services.exceptions import NotFoundError
 
 
@@ -34,23 +34,12 @@ async def get_available_slots(
     range_start = datetime.combine(date_from, time.min, tzinfo=tz).astimezone(timezone.utc)
     range_end = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=tz).astimezone(timezone.utc)
 
-    # Fetch busy intervals from booked appointments and time_blocks in one window
-    appt_res = await db.execute(
-        select(func.lower(Appointment.during), func.upper(Appointment.during)).where(
-            Appointment.doctor_id == doctor_id,
-            Appointment.status == "booked",
-            Appointment.during.op("&&")(func.tstzrange(range_start, range_end, "[)")),
-        )
+    # Use SECURITY DEFINER function so RLS never blocks availability calculation or leaks patient identity
+    busy_res = await db.execute(
+        text("SELECT range_start, range_end FROM get_doctor_busy_ranges(:doc_id, :s, :e)"),
+        {"doc_id": doctor_id, "s": range_start, "e": range_end},
     )
-    block_res = await db.execute(
-        select(func.lower(TimeBlock.during), func.upper(TimeBlock.during)).where(
-            TimeBlock.doctor_id == doctor_id,
-            TimeBlock.during.op("&&")(func.tstzrange(range_start, range_end, "[)")),
-        )
-    )
-    busy: list[tuple[datetime, datetime]] = [(r[0], r[1]) for r in appt_res.all()] + [
-        (r[0], r[1]) for r in block_res.all()
-    ]
+    busy: list[tuple[datetime, datetime]] = [(r[0], r[1]) for r in busy_res.all()]
 
     now_utc = datetime.now(timezone.utc)
     max_utc = now_utc + timedelta(days=settings.MAX_BOOKING_DAYS_AHEAD)

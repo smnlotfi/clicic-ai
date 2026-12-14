@@ -1,29 +1,47 @@
 "use client";
 
-import { Locale } from "@/lib/i18n";
+import { useLocale } from "@/components/LocaleProvider";
 
-interface Props {
-  locale: Locale;
-  onChange: (next: Locale) => void;
-}
+export function LanguageToggle({ compact = false }: { compact?: boolean }) {
+  const { locale, setLocale } = useLocale();
 
-export function LanguageToggle({ locale, onChange }: Props) {
-  return (
-    <div className="inline-flex rounded-full border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
+  if (compact) {
+    return (
       <button
         type="button"
-        onClick={() => onChange("fa")}
-        className={`rounded-full px-3 py-1 transition ${
-          locale === "fa" ? "bg-clinic-700 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
+        onClick={() => setLocale(locale === "fa" ? "en" : "fa")}
+        className="px-3 py-1.5 rounded-full bg-[#eef5f4] text-[#0b5c55] text-xs font-semibold hover:bg-[#d8f1ed] transition"
+        aria-label="Toggle language"
+      >
+        {locale === "fa" ? "EN" : "فارسی"}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      className="inline-flex items-center bg-[#eef5f4] rounded-full p-[3px] text-[13px]"
+      role="group"
+      aria-label="Language switcher"
+    >
+      <button
+        type="button"
+        onClick={() => setLocale("fa")}
+        className={`rounded-full px-3 py-[3px] font-semibold transition ${
+          locale === "fa"
+            ? "bg-[#0f766e] text-white"
+            : "text-[#4f625f] hover:text-[#10211f]"
         }`}
       >
         فارسی
       </button>
       <button
         type="button"
-        onClick={() => onChange("en")}
-        className={`rounded-full px-3 py-1 transition ${
-          locale === "en" ? "bg-clinic-700 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
+        onClick={() => setLocale("en")}
+        className={`rounded-full px-3 py-[3px] font-semibold transition ${
+          locale === "en"
+            ? "bg-[#0f766e] text-white"
+            : "text-[#4f625f] hover:text-[#10211f]"
         }`}
       >
         EN

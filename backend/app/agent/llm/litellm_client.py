@@ -5,6 +5,10 @@ from collections.abc import AsyncIterator
 from functools import lru_cache
 from typing import Any, Literal
 
+import os
+for _k in ('ALL_PROXY', 'all_proxy', 'HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy'):
+    if os.environ.get(_k, '').startswith('socks://'):
+        os.environ.pop(_k, None)
 import litellm
 from litellm import Router
 
