@@ -55,6 +55,7 @@ async def seed() -> None:
     pw_hash = ph.hash(DEMO_PASSWORD)
 
     async with AsyncSessionLocal() as db:
+        await db.execute(text("SET LOCAL app.role = 'system'"))
         doctors_created: list[Doctor] = []
         for d in DOCTORS_DATA:
             res = await db.execute(select(User).where(User.email == d["email"]))
