@@ -57,12 +57,22 @@ async def _validate_working_hours(
         )
     )
     hours = wh_res.scalars().all()
+    if end_utc - start_utc != timedelta(minutes=doctor.slot_minutes):
+        raise DoctorUnavailableError("Appointment duration must match doctor slot length")
+
+    def _mins(t) -> int:
+        return t.hour * 60 + t.minute
+
     in_hours = any(
-        wh.start_time <= start_local.time() and end_local.time() <= wh.end_time
+        wh.start_time <= start_local.time()
+        and end_local.time() <= wh.end_time
+        and start_local.second == 0
+        and start_local.microsecond == 0
+        and (_mins(start_local.time()) - _mins(wh.start_time)) % doctor.slot_minutes == 0
         for wh in hours
     )
     if not in_hours:
-        raise DoctorUnavailableError("Requested time is outside the doctor's working hours")
+        raise DoctorUnavailableError("Requested time is outside the doctor's working hours or slot grid")
 
 
 def _normalize_utc(dt: datetime) -> datetime:

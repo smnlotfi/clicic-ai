@@ -116,6 +116,19 @@ async def seed() -> None:
                 pat_res = await db.execute(select(Patient).where(Patient.user_id == user.id))
                 patients_created.append(pat_res.scalar_one())
 
+        admin_res = await db.execute(select(User).where(User.email == "admin@clinic.local"))
+        if admin_res.scalar_one_or_none() is None:
+            db.add(
+                User(
+                    id=uuid.uuid4(),
+                    email="admin@clinic.local",
+                    password_hash=pw_hash,
+                    role="admin",
+                    full_name="مدیر کلینیک",
+                )
+            )
+            await db.flush()
+
         for k, v in CLINIC_INFO_DATA.items():
             res = await db.execute(select(ClinicInfo).where(ClinicInfo.key == k))
             if res.scalar_one_or_none() is None:

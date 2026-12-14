@@ -16,7 +16,7 @@ export default function HomePage() {
   useEffect(() => {
     apiFetch<UserResponse>("/auth/me")
       .then((me) => {
-        router.replace(me.role === "doctor" ? "/doctor" : "/patient");
+        router.replace(me.role === "admin" ? "/admin" : me.role === "doctor" ? "/doctor" : "/patient");
       })
       .catch(() => {
         setChecking(false);

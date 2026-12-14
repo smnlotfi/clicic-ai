@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import uuid
@@ -81,19 +82,34 @@ async def create_appointment(
 ):
     idem_redis_key = None
     req_hash = None
+    lock_acquired = False
     if idempotency_key:
         req_hash = hashlib.sha256(body.model_dump_json().encode("utf-8")).hexdigest()
         idem_redis_key = f"idem:appt:{principal.user_id}:{idempotency_key}"
         try:
             redis = get_redis()
-            cached = await redis.get(idem_redis_key)
-            if cached:
-                parsed = json.loads(cached)
-                if parsed["hash"] != req_hash:
-                    return error_response(409, "idempotency_conflict", "Idempotency-Key reused with different payload")
-                return JSONResponse(status_code=status.HTTP_201_CREATED, content=parsed["body"])
+            lock_acquired = bool(
+                await redis.set(
+                    idem_redis_key,
+                    json.dumps({"status": "pending", "hash": req_hash}),
+                    nx=True,
+                    ex=60,
+                )
+            )
+            if not lock_acquired:
+                for _ in range(15):
+                    cached = await redis.get(idem_redis_key)
+                    if not cached:
+                        break
+                    parsed = json.loads(cached)
+                    if parsed.get("hash") != req_hash:
+                        return error_response(409, "idempotency_conflict", "Idempotency-Key reused with different payload")
+                    if parsed.get("status") == "done":
+                        return JSONResponse(status_code=status.HTTP_201_CREATED, content=parsed["body"])
+                    await asyncio.sleep(0.1)
+                return error_response(409, "idempotency_in_progress", "Request with this Idempotency-Key is still in progress")
         except Exception:
-            pass
+            lock_acquired = False
 
     try:
         created = await appt_service.book_appointment(
@@ -105,15 +121,27 @@ async def create_appointment(
             created_via="web",
         )
     except DomainError as exc:
+        if idem_redis_key and lock_acquired:
+            try:
+                await get_redis().delete(idem_redis_key)
+            except Exception:
+                pass
         return error_response(exc.status_code, exc.code, exc.message)
+    except Exception:
+        if idem_redis_key and lock_acquired:
+            try:
+                await get_redis().delete(idem_redis_key)
+            except Exception:
+                pass
+        raise
 
-    if idem_redis_key and req_hash:
+    if idem_redis_key and req_hash and lock_acquired:
         try:
             redis = get_redis()
             serialized = json.loads(AppointmentOut(**created).model_dump_json())
             await redis.set(
                 idem_redis_key,
-                json.dumps({"hash": req_hash, "body": serialized}),
+                json.dumps({"status": "done", "hash": req_hash, "body": serialized}),
                 ex=86400,
             )
         except Exception:

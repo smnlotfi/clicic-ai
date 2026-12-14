@@ -1,3 +1,4 @@
+import inspect
 import json
 from typing import Any
 
@@ -26,25 +27,42 @@ async def run_agent_loop(
     llm_client: LLMClient,
     tracer: Tracer,
     on_progress=None,
+    on_delta=None,
 ) -> str:
     seen_tool_calls: dict[str, str] = {}
+    supports_delta = "on_delta" in inspect.signature(llm_client.complete).parameters
 
     for _ in range(MAX_ITERATIONS):
+        streamed_any = False
+
+        async def _handle_delta(piece: str) -> None:
+            nonlocal streamed_any
+            if on_delta and piece:
+                streamed_any = True
+                await on_delta(piece)
+
         async with tracer.step("llm_call", "agent_completion") as st:
-            resp = await llm_client.complete(
-                messages=messages,
-                role="agent",
-                tools=TOOL_SCHEMAS,
-                temperature=0.2,
-                max_tokens=700,
-            )
+            kwargs: dict[str, Any] = {
+                "messages": messages,
+                "role": "agent",
+                "tools": TOOL_SCHEMAS,
+                "temperature": 0.2,
+                "max_tokens": 700,
+            }
+            if supports_delta and on_delta is not None:
+                kwargs["on_delta"] = _handle_delta
+
+            resp = await llm_client.complete(**kwargs)
             st.prompt_tokens = resp.prompt_tokens
             st.completion_tokens = resp.completion_tokens
             st.cost_usd = resp.cost_usd
             st.output_json = {"model": resp.model_used, "fallback_used": resp.fallback_used}
 
         if not resp.tool_calls:
-            return resp.content or ""
+            text = resp.content or ""
+            if on_delta is not None and not streamed_any and text:
+                await on_delta(text)
+            return text
 
         messages.append(
             {

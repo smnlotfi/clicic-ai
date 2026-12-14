@@ -14,7 +14,35 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+let refreshPromise: Promise<boolean> | null = null;
+
+async function refreshSession(): Promise<boolean> {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    try {
+      const headers: Record<string, string> = {};
+      const csrf = getCookie("csrf_token");
+      if (csrf) headers["X-CSRF-Token"] = csrf;
+      const res = await fetch("/api/auth/refresh", {
+        method: "POST",
+        headers,
+        credentials: "include",
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  _retried = false,
+): Promise<T> {
   const method = (init.method || "GET").toUpperCase();
   const headers = new Headers(init.headers || {});
   if (!headers.has("Content-Type") && init.body) {
@@ -30,6 +58,19 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     headers,
     credentials: "include",
   });
+
+  if (
+    res.status === 401 &&
+    !_retried &&
+    !path.startsWith("/auth/refresh") &&
+    !path.startsWith("/auth/login") &&
+    !path.startsWith("/auth/register")
+  ) {
+    const refreshed = await refreshSession();
+    if (refreshed) {
+      return apiFetch<T>(path, init, true);
+    }
+  }
 
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
@@ -48,7 +89,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
 export interface UserResponse {
   user_id: string;
-  role: "patient" | "doctor" | string;
+  role: "patient" | "doctor" | "admin" | string;
   full_name: string;
   patient_id?: string | null;
   doctor_id?: string | null;
@@ -113,6 +154,40 @@ export interface AgentMetricsOut {
   total_completion_tokens: number;
   total_cost_usd: number;
   fallback_calls: number;
+  today_cost_usd: number;
+  daily_cost_cap_usd_global: number;
+  daily_cost_cap_usd_per_user: number;
+}
+
+export interface ChannelStatusOut {
+  channel: string;
+  label: string;
+  active: boolean;
+  status: string;
+  linked_identities: number;
+  webhook_path: string;
+}
+
+export interface AdminConfigOut {
+  runtime: {
+    app_name: string;
+    environment: string;
+    clinic_timezone: string;
+    emergency_number: string;
+    cancellation_min_hours: number;
+    max_booking_days_ahead: number;
+    message_retention_days: number;
+    reminder_interval_seconds: number;
+    llm_model_agent: string;
+    llm_model_guard: string;
+    llm_model_summary: string;
+    llm_model_agent_fallback: string;
+    llm_timeout_seconds: number;
+    llm_base_url_configured: boolean;
+    daily_cost_cap_usd_per_user: number;
+    daily_cost_cap_usd_global: number;
+  };
+  clinic_info: Record<string, string>;
 }
 
 export interface ChatFinalEvent {
@@ -126,6 +201,8 @@ export interface ChatFinalEvent {
 export async function streamChatMessage(
   body: { conversation_id?: string | null; text: string },
   onProgress: (stage: string) => void,
+  onDelta?: (text: string) => void,
+  _retried = false,
 ): Promise<ChatFinalEvent> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const csrf = getCookie("csrf_token");
@@ -137,6 +214,13 @@ export async function streamChatMessage(
     credentials: "include",
     body: JSON.stringify(body),
   });
+
+  if (res.status === 401 && !_retried) {
+    const refreshed = await refreshSession();
+    if (refreshed) {
+      return streamChatMessage(body, onProgress, onDelta, true);
+    }
+  }
 
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
@@ -174,6 +258,9 @@ export async function streamChatMessage(
       if (!dataLine) continue;
       const parsed = JSON.parse(dataLine);
       if (evName === "progress") onProgress(parsed.stage);
+      if (evName === "delta" && onDelta && typeof parsed.text === "string") {
+        onDelta(parsed.text);
+      }
       if (evName === "final") finalEvent = parsed as ChatFinalEvent;
     }
   }

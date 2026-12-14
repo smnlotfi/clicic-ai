@@ -142,6 +142,7 @@ class AgentService:
         conversation_id: uuid.UUID | None = None,
         channel: str = "web",
         on_progress=None,
+        on_delta=None,
     ) -> dict:
         if len(text) > 2000:
             text = text[:2000]
@@ -174,6 +175,7 @@ class AgentService:
                     text=text,
                     channel=channel,
                     on_progress=on_progress,
+                    on_delta=on_delta,
                 )
         except ConversationBusy:
             msg = (
@@ -199,6 +201,7 @@ class AgentService:
         text: str,
         channel: str,
         on_progress=None,
+        on_delta=None,
     ) -> dict:
         user_msg = _new_message(conv.id, "user", text)
         db.add(user_msg)
@@ -288,6 +291,7 @@ class AgentService:
                 llm_client=self.llm_client,
                 tracer=tracer,
                 on_progress=on_progress,
+                on_delta=on_delta,
             )
         except Exception as exc:
             logger.exception("Agent loop failed: %s", exc)

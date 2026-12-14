@@ -172,6 +172,7 @@ export default function PatientPage() {
     const trimmed = textToSend.trim();
     if (!trimmed || streamingStage) return;
     setBanner(null);
+    const streamId = `stream-${Date.now()}`;
     const userMsg: ChatMsg = {
       id: `u-${Date.now()}`,
       role: "user",
@@ -185,17 +186,32 @@ export default function PatientPage() {
       const final = await streamChatMessage(
         { conversation_id: conversationId, text: trimmed },
         (stage) => setStreamingStage(stage),
+        (delta) => {
+          setMessages((prev) => {
+            const exists = prev.some((m) => m.id === streamId);
+            if (!exists) {
+              return [...prev, { id: streamId, role: "assistant", content: delta }];
+            }
+            return prev.map((m) =>
+              m.id === streamId ? { ...m, content: m.content + delta } : m,
+            );
+          });
+        },
       );
       setConversationId(final.conversation_id);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: final.run_id || `a-${Date.now()}`,
+      setMessages((prev) => {
+        const hasStream = prev.some((m) => m.id === streamId);
+        const finalMsg: ChatMsg = {
+          id: final.run_id || streamId,
           role: "assistant",
           content: final.reply,
           emergency: final.emergency,
-        },
-      ]);
+        };
+        if (hasStream) {
+          return prev.map((m) => (m.id === streamId ? finalMsg : m));
+        }
+        return [...prev, finalMsg];
+      });
       await loadAppointments();
     } catch (err) {
       const msg =

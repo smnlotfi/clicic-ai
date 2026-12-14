@@ -15,7 +15,7 @@ from app.models.clinic import Doctor, Patient, User
 @dataclass(frozen=True)
 class Principal:
     user_id: uuid.UUID
-    role: Literal["patient", "doctor"]
+    role: Literal["patient", "doctor", "admin"]
     full_name: str
     patient_id: uuid.UUID | None = None
     doctor_id: uuid.UUID | None = None
@@ -51,6 +51,9 @@ async def get_current_user(
         pat_id = pat_res.scalar_one_or_none()
         return Principal(user_id=user.id, role="patient", full_name=user.full_name, patient_id=pat_id)
 
+    if user.role == "admin":
+        return Principal(user_id=user.id, role="admin", full_name=user.full_name)
+
     doc_res = await db.execute(select(Doctor.id).where(Doctor.user_id == user.id))
     doc_id = doc_res.scalar_one_or_none()
     return Principal(user_id=user.id, role="doctor", full_name=user.full_name, doctor_id=doc_id)
@@ -66,4 +69,10 @@ async def require_doctor(principal: Principal = Depends(get_current_user)) -> Pr
     await check_rate_limit("doctor_user", str(principal.user_id), 60, 60)
     if principal.role != "doctor" or principal.doctor_id is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Doctor access required")
+    return principal
+
+
+async def require_admin(principal: Principal = Depends(get_current_user)) -> Principal:
+    if principal.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
     return principal

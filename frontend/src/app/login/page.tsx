@@ -25,7 +25,9 @@ export default function LoginPage() {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
-      if (res.user.role === "doctor") {
+      if (res.user.role === "admin") {
+        router.push("/admin");
+      } else if (res.user.role === "doctor") {
         router.push("/doctor");
       } else {
         router.push("/patient");

@@ -161,7 +161,7 @@ async def login(
     doctor_id = None
     if user.role == "patient":
         patient_id = (await db.execute(select(Patient.id).where(Patient.user_id == user.id))).scalar_one_or_none()
-    else:
+    elif user.role == "doctor":
         doctor_id = (await db.execute(select(Doctor.id).where(Doctor.user_id == user.id))).scalar_one_or_none()
 
     settings = get_settings()

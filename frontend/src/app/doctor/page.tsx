@@ -117,6 +117,10 @@ export default function DoctorPage() {
   const loadData = useCallback(async () => {
     try {
       const me = await apiFetch<UserResponse>("/auth/me");
+      if (me.role === "admin") {
+        router.replace("/admin");
+        return;
+      }
       if (me.role !== "doctor") {
         router.replace("/patient");
         return;
@@ -389,14 +393,7 @@ export default function DoctorPage() {
         <BlockCircleIcon size={18} />
         <span>{t.navDoctorSchedule}</span>
       </button>
-      <Link
-        href="/doctor/metrics"
-        onClick={() => setMobileSidebarOpen(false)}
-        className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm text-[#4f625f] hover:bg-[#f3f8f7] transition text-start"
-      >
-        <SparkleIcon size={18} />
-        <span>{t.navDoctorMetrics}</span>
-      </Link>
+
     </nav>
   );
 
@@ -901,7 +898,7 @@ export default function DoctorPage() {
       )}
 
       {/* Mobile Bottom Nav */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 h-14 bg-white border-t border-[#dbe8e5] grid grid-cols-4 z-20">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 h-14 bg-white border-t border-[#dbe8e5] grid grid-cols-3 z-20">
         <button
           type="button"
           onClick={() => setTab("today")}
@@ -932,13 +929,7 @@ export default function DoctorPage() {
           <BlockCircleIcon size={18} />
           <span>{t.navDoctorScheduleShort}</span>
         </button>
-        <Link
-          href="/doctor/metrics"
-          className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[#4f625f]"
-        >
-          <SparkleIcon size={18} />
-          <span>{t.navDoctorMetricsShort}</span>
-        </Link>
+
       </nav>
 
       {/* Mobile Time Block Modal */}

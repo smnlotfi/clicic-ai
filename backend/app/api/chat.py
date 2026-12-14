@@ -58,6 +58,9 @@ async def stream_chat_message(
     async def on_progress(stage: str) -> None:
         await queue.put(f"event: progress\ndata: {json.dumps({'stage': stage})}\n\n")
 
+    async def on_delta(text: str) -> None:
+        await queue.put(f"event: delta\ndata: {json.dumps({'text': text}, ensure_ascii=False)}\n\n")
+
     async def _run() -> None:
         try:
             res = await agent_service.handle_message(
@@ -68,6 +71,7 @@ async def stream_chat_message(
                 conversation_id=body.conversation_id,
                 channel="web",
                 on_progress=on_progress,
+                on_delta=on_delta,
             )
             payload = ChatMessageResponse(**res).model_dump_json()
             await queue.put(f"event: final\ndata: {payload}\n\n")

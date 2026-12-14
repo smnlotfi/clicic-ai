@@ -126,7 +126,7 @@ def set_auth_cookies(
         httponly=True,
         secure=secure,
         samesite="lax",
-        path="/auth/refresh",
+        path="/",
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
     )
     response.set_cookie(
@@ -143,7 +143,7 @@ def set_auth_cookies(
 
 def clear_auth_cookies(response: Response) -> None:
     response.delete_cookie("access_token", path="/")
-    response.delete_cookie("refresh_token", path="/auth/refresh")
+    response.delete_cookie("refresh_token", path="/")
     response.delete_cookie("csrf_token", path="/")
 
 
