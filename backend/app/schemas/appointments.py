@@ -56,6 +56,25 @@ class TimeBlockOut(BaseModel):
     reason: str | None = None
 
 
+class WorkingHourItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    weekday: int = Field(ge=0, le=6)
+    start_time: str = Field(pattern=r"^\d{2}:\d{2}(:\d{2})?$")
+    end_time: str = Field(pattern=r"^\d{2}:\d{2}(:\d{2})?$")
+
+
+class WorkingHoursUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[WorkingHourItem]
+
+
+class WorkingHourOut(BaseModel):
+    id: uuid.UUID
+    weekday: int
+    start_time: str
+    end_time: str
+
+
 class SummaryOut(BaseModel):
     appointment_id: uuid.UUID
     summary_text: str

@@ -8,9 +8,17 @@ from app.core.db import get_db
 from app.core.deps import Principal, require_doctor
 from app.core.middleware import error_response
 from app.core.security import verify_csrf
-from app.schemas.appointments import AppointmentOut, SummaryOut, TimeBlockCreate, TimeBlockOut
+from app.schemas.appointments import (
+    AppointmentOut,
+    SummaryOut,
+    TimeBlockCreate,
+    TimeBlockOut,
+    WorkingHourOut,
+    WorkingHoursUpdate,
+)
 from app.services import appointments as appt_service
 from app.services import time_blocks as tb_service
+from app.services import working_hours as wh_service
 from app.services.exceptions import DomainError
 
 router = APIRouter(prefix="/doctor", tags=["doctor"])
@@ -113,5 +121,40 @@ async def delete_time_block(
             request=request,
         )
         await db.commit()
+    except DomainError as exc:
+        return error_response(exc.status_code, exc.code, exc.message)
+
+
+@router.get("/working-hours", response_model=list[WorkingHourOut])
+async def list_working_hours(
+    principal: Principal = Depends(require_doctor),
+    db: AsyncSession = Depends(get_db),
+):
+    return await wh_service.list_working_hours(db, principal)
+
+
+@router.put(
+    "/working-hours",
+    response_model=list[WorkingHourOut],
+    dependencies=[Depends(verify_csrf)],
+)
+async def update_working_hours(
+    body: WorkingHoursUpdate,
+    request: Request,
+    principal: Principal = Depends(require_doctor),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        updated = await wh_service.replace_working_hours(db, principal, body.items)
+        await record_audit(
+            db,
+            actor_user_id=principal.user_id,
+            action="working_hours_updated",
+            resource_type="working_hour",
+            resource_id=str(principal.doctor_id),
+            request=request,
+        )
+        await db.commit()
+        return updated
     except DomainError as exc:
         return error_response(exc.status_code, exc.code, exc.message)

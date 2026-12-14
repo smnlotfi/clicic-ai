@@ -88,6 +88,16 @@ export interface TimeBlockOut {
   reason?: string | null;
 }
 
+export interface WorkingHourItem {
+  weekday: number;
+  start_time: string;
+  end_time: string;
+}
+
+export interface WorkingHourOut extends WorkingHourItem {
+  id: string;
+}
+
 export interface SummaryOut {
   appointment_id: string;
   summary_text: string;
