@@ -2,6 +2,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api.admin_metrics import router as admin_metrics_router
+from app.api.appointments import router as appointments_router
+from app.api.auth import router as auth_router
+from app.api.chat import router as chat_router
+from app.api.doctor import router as doctor_router
 from app.api.health import router as health_router
 from app.core.config import get_settings
 from app.core.db import engine
@@ -36,6 +41,11 @@ def create_app() -> FastAPI:
     setup_middlewares(app, settings)
     app.include_router(health_router)
     app.include_router(metrics_router)
+    app.include_router(auth_router)
+    app.include_router(appointments_router)
+    app.include_router(doctor_router)
+    app.include_router(admin_metrics_router)
+    app.include_router(chat_router)
     return app
 
 

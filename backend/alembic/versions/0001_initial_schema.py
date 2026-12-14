@@ -194,7 +194,7 @@ def upgrade() -> None:
 
     op.execute("""
         CREATE OR REPLACE FUNCTION enforce_appointment_rules()
-        RETURNS TRIGGER AS \$\$
+        RETURNS TRIGGER AS $$
         BEGIN
             IF NEW.status = 'booked' THEN
                 IF (TG_OP = 'INSERT' OR NEW.during IS DISTINCT FROM OLD.during)
@@ -212,8 +212,10 @@ def upgrade() -> None:
             END IF;
             RETURN NEW;
         END;
-        \$\$ LANGUAGE plpgsql;
+        $$ LANGUAGE plpgsql;
 
+    """)
+    op.execute("""
         CREATE TRIGGER trg_enforce_appointment_rules
         BEFORE INSERT OR UPDATE OF during, status ON appointments
         FOR EACH ROW
@@ -222,7 +224,7 @@ def upgrade() -> None:
 
     op.execute("""
         CREATE OR REPLACE FUNCTION enforce_time_block_rules()
-        RETURNS TRIGGER AS \$\$
+        RETURNS TRIGGER AS $$
         BEGIN
             IF EXISTS (
                 SELECT 1 FROM appointments a
@@ -234,8 +236,10 @@ def upgrade() -> None:
             END IF;
             RETURN NEW;
         END;
-        \$\$ LANGUAGE plpgsql;
+        $$ LANGUAGE plpgsql;
 
+    """)
+    op.execute("""
         CREATE TRIGGER trg_enforce_time_block_rules
         BEFORE INSERT OR UPDATE OF during, doctor_id ON time_blocks
         FOR EACH ROW
@@ -252,14 +256,14 @@ def upgrade() -> None:
     )
 
     op.execute("""
-        DO \$\$
+        DO $$
         BEGIN
             IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'clinic_app') THEN
                 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO clinic_app;
                 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO clinic_app;
             END IF;
         END
-        \$\$;
+        $$;
     """)
 
 
