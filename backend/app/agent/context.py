@@ -11,4 +11,5 @@ class AgentContext:
     run_id: uuid.UUID
     channel: str
     db: AsyncSession
+    emergency_flagged: bool = False
     booked_appointment_ids: list[uuid.UUID] = field(default_factory=list)

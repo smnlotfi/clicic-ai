@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
 from app.agent.context import AgentContext
+from app.core.crypto import decrypt_text, encrypt_text
 from app.models.clinic import PendingAction
 from app.services import appointments as appt_service
 from app.services import availability as avail_service
@@ -194,6 +195,35 @@ class _ConfirmPendingArgs(BaseModel):
     pending_id: uuid.UUID
 
 
+async def _execute_pending(pa: PendingAction, ctx: AgentContext, principal) -> dict[str, Any]:
+    params = pa.params_json
+    if pa.action_type == "book":
+        booked = await appt_service.book_appointment(
+            ctx.db,
+            principal,
+            doctor_id=uuid.UUID(params["doctor_id"]),
+            start_time=datetime.fromisoformat(params["start_time"]),
+            reason=decrypt_text(params.get("reason_enc"), params.get("reason_key_id")),
+            created_via=ctx.channel,
+        )
+        ctx.booked_appointment_ids.append(booked["id"])
+        return {"ok": True, "appointment_id": str(booked["id"]), "status": "booked"}
+
+    if pa.action_type == "reschedule":
+        updated = await appt_service.reschedule_appointment(
+            ctx.db,
+            principal,
+            appointment_id=uuid.UUID(params["appointment_id"]),
+            new_start_time=datetime.fromisoformat(params["new_start_time"]),
+        )
+        return {"ok": True, "appointment_id": str(updated["id"]), "status": "rescheduled"}
+
+    cancelled = await appt_service.cancel_appointment(
+        ctx.db, principal, appointment_id=uuid.UUID(params["appointment_id"])
+    )
+    return {"ok": True, "appointment_id": str(cancelled["id"]), "status": "cancelled"}
+
+
 async def execute_tool(name: str, raw_args: str, ctx: AgentContext) -> dict[str, Any]:
     from app.core.deps import Principal
 
@@ -208,6 +238,14 @@ async def execute_tool(name: str, raw_args: str, ctx: AgentContext) -> dict[str,
         parsed_raw = json.loads(raw_args) if raw_args else {}
     except json.JSONDecodeError:
         return {"ok": False, "error": "invalid_json", "message": "Invalid JSON arguments"}
+
+    # A conversation that raised an emergency must not end in a routine booking
+    if ctx.emergency_flagged and name in ("propose_booking", "propose_reschedule", "confirm_pending_action"):
+        return {
+            "ok": False,
+            "error": "emergency_flagged",
+            "message": "Booking is disabled in this conversation. Direct the patient to emergency services.",
+        }
 
     try:
         if name == "get_clinic_info":
@@ -256,10 +294,8 @@ async def execute_tool(name: str, raw_args: str, ctx: AgentContext) -> dict[str,
             if doc is None:
                 return {"ok": False, "error": "not_found", "message": "Doctor not found"}
             start_utc = appt_service._normalize_utc(args.start_time)
-            end_utc = start_utc + timedelta(minutes=doc.slot_minutes)
-            if start_utc <= datetime.now(timezone.utc):
-                return {"ok": False, "error": "past_booking", "message": "Cannot book in the past"}
-            await appt_service._validate_working_hours(ctx.db, doc, start_utc, end_utc)
+            await appt_service.validate_new_slot(ctx.db, doc, start_utc)
+            enc_reason, reason_key_id = encrypt_text(args.reason)
 
             pending_id = uuid.uuid4()
             ctx.db.add(
@@ -270,7 +306,8 @@ async def execute_tool(name: str, raw_args: str, ctx: AgentContext) -> dict[str,
                     params_json={
                         "doctor_id": str(args.doctor_id),
                         "start_time": start_utc.isoformat(),
-                        "reason": args.reason,
+                        "reason_enc": enc_reason,
+                        "reason_key_id": reason_key_id,
                     },
                     created_in_run_id=ctx.run_id,
                     expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
@@ -288,6 +325,11 @@ async def execute_tool(name: str, raw_args: str, ctx: AgentContext) -> dict[str,
         if name == "propose_reschedule":
             args = _ProposeRescheduleArgs(**parsed_raw)
             new_utc = appt_service._normalize_utc(args.new_start_time)
+            appt, _ = await appt_service.get_own_active_appointment(
+                ctx.db, principal, args.appointment_id
+            )
+            doc = await doctor_service.get_doctor_by_id(ctx.db, appt.doctor_id)
+            await appt_service.validate_new_slot(ctx.db, doc, new_utc)
             pending_id = uuid.uuid4()
             ctx.db.add(
                 PendingAction(
@@ -313,6 +355,9 @@ async def execute_tool(name: str, raw_args: str, ctx: AgentContext) -> dict[str,
 
         if name == "propose_cancellation":
             args = _ProposeCancelArgs(**parsed_raw)
+            _, start = await appt_service.get_own_active_appointment(
+                ctx.db, principal, args.appointment_id
+            )
             pending_id = uuid.uuid4()
             ctx.db.add(
                 PendingAction(
@@ -329,7 +374,7 @@ async def execute_tool(name: str, raw_args: str, ctx: AgentContext) -> dict[str,
             return {
                 "ok": True,
                 "pending_id": str(pending_id),
-                "summary": f"Cancel appointment {args.appointment_id}",
+                "summary": f"Cancel appointment on {start.isoformat()}",
                 "instruction": "Ask the patient to confirm before calling confirm_pending_action.",
             }
 
@@ -339,7 +384,7 @@ async def execute_tool(name: str, raw_args: str, ctx: AgentContext) -> dict[str,
                 select(PendingAction).where(
                     PendingAction.id == args.pending_id,
                     PendingAction.patient_id == ctx.patient_id,
-                )
+                ).with_for_update()
             )
             pa = res.scalar_one_or_none()
             if pa is None:
@@ -357,38 +402,13 @@ async def execute_tool(name: str, raw_args: str, ctx: AgentContext) -> dict[str,
                     "message": "Patient must confirm in a separate message before execution.",
                 }
 
-            params = pa.params_json
-            if pa.action_type == "book":
-                booked = await appt_service.book_appointment(
-                    ctx.db,
-                    principal,
-                    doctor_id=uuid.UUID(params["doctor_id"]),
-                    start_time=datetime.fromisoformat(params["start_time"]),
-                    reason=params.get("reason"),
-                    created_via=ctx.channel,
-                )
-                pa.status = "confirmed"
-                ctx.booked_appointment_ids.append(booked["id"])
-                return {"ok": True, "appointment_id": str(booked["id"]), "status": "booked"}
-
-            if pa.action_type == "reschedule":
-                updated = await appt_service.reschedule_appointment(
-                    ctx.db,
-                    principal,
-                    appointment_id=uuid.UUID(params["appointment_id"]),
-                    new_start_time=datetime.fromisoformat(params["new_start_time"]),
-                )
-                pa.status = "confirmed"
-                return {"ok": True, "appointment_id": str(updated["id"]), "status": "rescheduled"}
-
-            if pa.action_type == "cancel":
-                cancelled = await appt_service.cancel_appointment(
-                    ctx.db,
-                    principal,
-                    appointment_id=uuid.UUID(params["appointment_id"]),
-                )
-                pa.status = "confirmed"
-                return {"ok": True, "appointment_id": str(cancelled["id"]), "status": "cancelled"}
+            # Consume first: the service commits, so status and booking are saved atomically
+            pa.status = "confirmed"
+            try:
+                return await _execute_pending(pa, ctx, principal)
+            except DomainError:
+                pa.status = "cancelled"
+                raise
 
         return {"ok": False, "error": "unknown_tool", "message": f"Unknown tool: {name}"}
 

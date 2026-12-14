@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -15,6 +15,7 @@ from app.models.clinic import Appointment, AppointmentSummary, Doctor, Patient, 
 from app.services.exceptions import (
     BookingHorizonError,
     CancellationPolicyError,
+    ConflictError,
     DoctorUnavailableError,
     NotFoundError,
     PastBookingError,
@@ -71,6 +72,49 @@ def _normalize_utc(dt: datetime) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def _ensure_outside_notice_window(start_utc: datetime, what: str) -> None:
+    hours = get_settings().CANCELLATION_MIN_HOURS
+    if start_utc - datetime.now(timezone.utc) <= timedelta(hours=hours):
+        raise CancellationPolicyError(f"{what} must be made at least {hours} hours in advance")
+
+
+async def validate_new_slot(
+    db: AsyncSession, doctor: Doctor, start_utc: datetime
+) -> None:
+    """Early, friendly checks for proposals. The DB constraints remain the final guard."""
+    end_utc = start_utc + timedelta(minutes=doctor.slot_minutes)
+    now_utc = datetime.now(timezone.utc)
+    if start_utc <= now_utc:
+        raise PastBookingError("Cannot book in the past")
+    if start_utc > now_utc + timedelta(days=get_settings().MAX_BOOKING_DAYS_AHEAD):
+        raise BookingHorizonError("Requested date is too far in the future")
+    await _validate_working_hours(db, doctor, start_utc, end_utc)
+    busy = await db.execute(
+        text("SELECT 1 FROM get_doctor_busy_ranges(:d, :s, :e) LIMIT 1"),
+        {"d": doctor.id, "s": start_utc, "e": end_utc},
+    )
+    if busy.first() is not None:
+        raise SlotTakenError("Requested time slot is not available")
+
+
+async def get_own_active_appointment(
+    db: AsyncSession, principal: Principal, appointment_id: uuid.UUID
+) -> tuple[Appointment, datetime]:
+    res = await db.execute(
+        select(Appointment, func.lower(Appointment.during)).where(
+            Appointment.id == appointment_id,
+            Appointment.patient_id == principal.patient_id,
+        )
+    )
+    row = res.first()
+    if row is None:
+        raise NotFoundError("Appointment not found")
+    if row[0].status != "booked":
+        raise ConflictError("Appointment is not active")
+    _ensure_outside_notice_window(row[1], "Changes")
+    return row[0], row[1]
+
+
 async def book_appointment(
     db: AsyncSession,
     principal: Principal,
@@ -116,12 +160,12 @@ async def book_appointment(
         reason_key_id=key_id,
         created_via=created_via,
     )
-    db.add(appt)
     try:
-        await db.flush()
+        # Savepoint: a conflict must not discard the caller's transaction (e.g. the agent run)
+        async with db.begin_nested():
+            db.add(appt)
         await db.commit()
     except (IntegrityError, DBAPIError) as exc:
-        await db.rollback()
         _map_db_error(exc)
         raise
 
@@ -165,6 +209,8 @@ async def reschedule_appointment(
     appt: Appointment = row[0]
     if appt.status != "booked":
         raise ConflictError("Only active booked appointments can be rescheduled")
+    # Same notice period as cancellation, otherwise "reschedule then cancel" bypasses the policy
+    _ensure_outside_notice_window(row[1], "Changes")
 
     doc_res = await db.execute(
         select(Doctor).options(selectinload(Doctor.user)).where(Doctor.id == appt.doctor_id)
@@ -185,12 +231,11 @@ async def reschedule_appointment(
 
     await _validate_working_hours(db, doctor, start_utc, end_utc)
 
-    appt.during = func.tstzrange(start_utc, end_utc, "[)")
     try:
-        await db.flush()
+        async with db.begin_nested():
+            appt.during = func.tstzrange(start_utc, end_utc, "[)")
         await db.commit()
     except (IntegrityError, DBAPIError) as exc:
-        await db.rollback()
         _map_db_error(exc)
         raise
 
@@ -237,11 +282,7 @@ async def cancel_appointment(
     if appt.status != "booked":
         raise ConflictError("Appointment is already cancelled or completed")
 
-    settings = get_settings()
-    if start_utc - datetime.now(timezone.utc) <= timedelta(hours=settings.CANCELLATION_MIN_HOURS):
-        raise CancellationPolicyError(
-            f"Cancellations must be made at least {settings.CANCELLATION_MIN_HOURS} hours in advance"
-        )
+    _ensure_outside_notice_window(start_utc, "Cancellations")
 
     appt.status = "cancelled"
     await db.commit()

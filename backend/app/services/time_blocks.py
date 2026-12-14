@@ -42,12 +42,11 @@ async def create_time_block(
         during=func.tstzrange(s_utc, e_utc, "[)"),
         reason=reason,
     )
-    db.add(block)
     try:
-        await db.flush()
+        async with db.begin_nested():
+            db.add(block)
         await db.commit()
     except (IntegrityError, DBAPIError) as exc:
-        await db.rollback()
         orig = getattr(exc, "orig", exc)
         pgcode = getattr(orig, "pgcode", None)
         msg = str(orig).lower()

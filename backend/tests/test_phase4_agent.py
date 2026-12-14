@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app.agent.llm.base import LLMResponse, ToolCallRequest
 from app.agent.llm.fake import FakeLLMClient
 from app.agent.service import AgentService
-from app.core.db import AsyncSessionLocal
+from app.core.db import AsyncSessionLocal, set_rls_context
 from app.models.clinic import AgentRun, AgentStep, AppointmentSummary, PendingAction
 from app.services.summaries import generate_previsit_summary
 from tests.conftest import cleanup_users, create_test_doctor, create_test_patient
@@ -165,6 +165,7 @@ async def test_single_turn_confirm_blocked_and_two_turn_booking_with_summary():
             assert len(runs) >= 2
             steps = (await db.execute(select(AgentStep).where(AgentStep.run_id == runs[0].id))).scalars().all()
             assert len(steps) >= 2
+            await set_rls_context(db, user_id=None, role="system")
             summaries = (await db.execute(select(AppointmentSummary))).scalars().all()
             assert len(summaries) >= 1
     finally:

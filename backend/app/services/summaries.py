@@ -6,7 +6,7 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from app.core.crypto import decrypt_text, encrypt_text
-from app.core.db import AsyncSessionLocal
+from app.core.db import AsyncSessionLocal, set_rls_context
 from app.models.clinic import AgentRun, AgentStep, AppointmentSummary, Message
 
 logger = logging.getLogger(__name__)
@@ -32,6 +32,7 @@ async def generate_previsit_summary(
         llm_client = get_llm_client()
 
     async with AsyncSessionLocal() as db:
+        await set_rls_context(db, user_id=None, role="system")
         existing = await db.execute(
             select(AppointmentSummary.id).where(AppointmentSummary.appointment_id == appointment_id)
         )

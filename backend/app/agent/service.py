@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -17,37 +16,93 @@ from app.agent.prompts import build_system_prompt
 from app.agent.tracing import Tracer
 from app.core.config import get_settings
 from app.core.crypto import decrypt_text, encrypt_text
+from app.core.db import set_rls_context
 from app.core.ratelimit import check_rate_limit
 from app.core.redis import get_redis
-from app.models.clinic import AgentRun, Conversation, Message
+from app.models.clinic import AgentRun, Conversation, Message, PendingAction
 from app.services.summaries import generate_previsit_summary
 
 logger = logging.getLogger(__name__)
 
 _local_conv_locks: dict[str, asyncio.Lock] = {}
+_background_tasks: set[asyncio.Task] = set()
+
+LOCK_TTL_SECONDS = 180
+_RELEASE_LOCK_LUA = (
+    "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0"
+)
+
+
+class ConversationBusy(Exception):
+    pass
 
 
 @asynccontextmanager
 async def _conversation_lock(conversation_id: uuid.UUID):
     key = f"lock:conv:{conversation_id}"
+    token = uuid.uuid4().hex
+    redis = None
+    acquired = False
     try:
         redis = get_redis()
-        acquired = await redis.set(key, "1", nx=True, ex=60)
-        if not acquired:
-            raise RuntimeError("conversation_busy")
-        try:
-            yield
-        finally:
-            await redis.delete(key)
-        return
-    except RuntimeError:
-        raise
+        acquired = bool(await redis.set(key, token, nx=True, ex=LOCK_TTL_SECONDS))
     except Exception:
-        lock = _local_conv_locks.setdefault(str(conversation_id), asyncio.Lock())
+        logger.warning("Redis unavailable for conversation lock; using in-process lock")
+        redis = None
+
+    # Exactly one yield per path, so errors raised by the body propagate unchanged
+    if redis is None:
+        lock = _local_conv_locks.setdefault(key, asyncio.Lock())
         if lock.locked():
-            raise RuntimeError("conversation_busy")
+            raise ConversationBusy
         async with lock:
             yield
+        return
+
+    if not acquired:
+        raise ConversationBusy
+    try:
+        yield
+    finally:
+        try:
+            await redis.eval(_RELEASE_LOCK_LUA, 1, key, token)
+        except Exception:
+            logger.warning("Could not release conversation lock; it will expire")
+
+
+async def _pending_action_lines(
+    db: AsyncSession, patient_id: uuid.UUID, conversation_id: uuid.UUID
+) -> list[str]:
+    """Tool results are not kept in history, so re-supply open proposals on the next turn."""
+    res = await db.execute(
+        select(PendingAction)
+        .join(AgentRun, AgentRun.id == PendingAction.created_in_run_id)
+        .where(
+            PendingAction.patient_id == patient_id,
+            PendingAction.status == "pending",
+            PendingAction.expires_at > datetime.now(timezone.utc),
+            AgentRun.conversation_id == conversation_id,
+        )
+        .order_by(PendingAction.created_at)
+    )
+    lines = []
+    for pa in res.scalars().all():
+        details = {k: v for k, v in pa.params_json.items() if not k.startswith("reason")}
+        lines.append(f"pending_id={pa.id} action={pa.action_type} details={details}")
+    return lines
+
+
+def _new_message(conversation_id: uuid.UUID, role: str, plaintext: str) -> Message:
+    content, key_id = encrypt_text(plaintext)
+    return Message(
+        id=uuid.uuid4(),
+        conversation_id=conversation_id,
+        role=role,
+        content=content or "",
+        content_key_id=key_id,
+        # now() in Postgres is the transaction start, which would tie user and reply
+        created_at=datetime.now(timezone.utc),
+    )
 
 
 async def _check_daily_budget(db: AsyncSession, user_id: uuid.UUID) -> bool:
@@ -88,12 +143,12 @@ class AgentService:
         channel: str = "web",
         on_progress=None,
     ) -> dict:
-        settings = get_settings()
         if len(text) > 2000:
             text = text[:2000]
 
         await check_rate_limit("chat_min", str(user_id), 20, 60)
         await check_rate_limit("chat_day", str(user_id), 300, 86400)
+        await set_rls_context(db, user_id=user_id, role="patient")
 
         if conversation_id is None:
             conv = Conversation(id=uuid.uuid4(), user_id=user_id, channel=channel, status="active")
@@ -120,21 +175,19 @@ class AgentService:
                     channel=channel,
                     on_progress=on_progress,
                 )
-        except RuntimeError as exc:
-            if str(exc) == "conversation_busy":
-                msg = (
-                    "در حال پردازش پیام قبلی هستم، لطفاً چند لحظه صبر کنید."
-                    if is_persian(text)
-                    else "Please wait a moment while I finish processing your previous message."
-                )
-                return {
-                    "conversation_id": conv.id,
-                    "run_id": uuid.uuid4(),
-                    "status": "busy",
-                    "reply": msg,
-                    "emergency": False,
-                }
-            raise
+        except ConversationBusy:
+            msg = (
+                "در حال پردازش پیام قبلی هستم، لطفاً چند لحظه صبر کنید."
+                if is_persian(text)
+                else "Please wait a moment while I finish processing your previous message."
+            )
+            return {
+                "conversation_id": conv.id,
+                "run_id": uuid.uuid4(),
+                "status": "busy",
+                "reply": msg,
+                "emergency": False,
+            }
 
     async def _process_locked(
         self,
@@ -147,14 +200,7 @@ class AgentService:
         channel: str,
         on_progress=None,
     ) -> dict:
-        enc_user, user_kid = encrypt_text(text)
-        user_msg = Message(
-            id=uuid.uuid4(),
-            conversation_id=conv.id,
-            role="user",
-            content=enc_user or "",
-            content_key_id=user_kid,
-        )
+        user_msg = _new_message(conv.id, "user", text)
         db.add(user_msg)
         await db.flush()
 
@@ -166,6 +212,7 @@ class AgentService:
             run_id=tracer.run_id,
             channel=channel,
             db=db,
+            emergency_flagged=conv.status == "emergency_flagged",
         )
 
         # 1. Emergency guardrail FIRST
@@ -180,16 +227,7 @@ class AgentService:
         if guard_res.triggered:
             conv.status = "emergency_flagged"
             reply = emergency_reply_message(text)
-            enc_reply, r_kid = encrypt_text(reply)
-            db.add(
-                Message(
-                    id=uuid.uuid4(),
-                    conversation_id=conv.id,
-                    role="assistant",
-                    content=enc_reply or "",
-                    content_key_id=r_kid,
-                )
-            )
+            db.add(_new_message(conv.id, "assistant", reply))
             await tracer.finalize(status="emergency_blocked")
             return {
                 "conversation_id": conv.id,
@@ -209,16 +247,7 @@ class AgentService:
                 if is_persian(text)
                 else "Daily AI assistant budget reached. Please use the manual booking page to manage your appointments."
             )
-            enc_reply, r_kid = encrypt_text(reply)
-            db.add(
-                Message(
-                    id=uuid.uuid4(),
-                    conversation_id=conv.id,
-                    role="assistant",
-                    content=enc_reply or "",
-                    content_key_id=r_kid,
-                )
-            )
+            db.add(_new_message(conv.id, "assistant", reply))
             await tracer.finalize(status="ok")
             return {
                 "conversation_id": conv.id,
@@ -237,13 +266,17 @@ class AgentService:
         )
         history = list(reversed(hist_res.scalars().all()))
 
-        messages: list[dict] = [{"role": "system", "content": build_system_prompt()}]
+        pending = await _pending_action_lines(db, patient_id, conv.id)
+        messages: list[dict] = [{"role": "system", "content": build_system_prompt(pending)}]
         for m in history:
             plain = decrypt_text(m.content, m.content_key_id) or ""
             if m.role == "user":
                 messages.append({"role": "user", "content": f"<patient_message>{plain}</patient_message>"})
             else:
                 messages.append({"role": "assistant", "content": plain})
+
+        # Persist the user turn and release the transaction before slow LLM calls
+        await db.commit()
 
         # 4. Run tool-calling loop with degraded fallback on total LLM outage (P5)
         run_status = "ok"
@@ -266,23 +299,18 @@ class AgentService:
                 else "The AI assistant is temporarily unavailable. Please use the manual booking panel to manage your appointments."
             )
 
-        enc_reply, r_kid = encrypt_text(reply)
-        db.add(
-            Message(
-                id=uuid.uuid4(),
-                conversation_id=conv.id,
-                role="assistant",
-                content=enc_reply or "",
-                content_key_id=r_kid,
-            )
-        )
+        db.add(_new_message(conv.id, "assistant", reply))
         await tracer.finalize(status=run_status, error=run_error)
 
         for appt_id in ctx.booked_appointment_ids:
             if self.summary_scheduler is not None:
                 await self.summary_scheduler(appt_id, conv.id, self.llm_client)
             else:
-                asyncio.create_task(generate_previsit_summary(appt_id, conv.id, self.llm_client))
+                task = asyncio.create_task(
+                    generate_previsit_summary(appt_id, conv.id, self.llm_client)
+                )
+                _background_tasks.add(task)
+                task.add_done_callback(_background_tasks.discard)
 
         return {
             "conversation_id": conv.id,

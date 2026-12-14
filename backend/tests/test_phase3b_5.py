@@ -58,8 +58,10 @@ async def test_rls_enforced_for_clinic_app_role():
 
     try:
         async with AsyncSessionLocal() as db:
+            await set_rls_context(db, user_id=pat1["user_id"], role="patient")
             a1 = await appt_service.book_appointment(db, p1, doctor_id=doc["doctor_id"], start_time=slot1)
         async with AsyncSessionLocal() as db:
+            await set_rls_context(db, user_id=pat2["user_id"], role="patient")
             a2 = await appt_service.book_appointment(db, p2, doctor_id=doc["doctor_id"], start_time=slot2)
 
         async with AsyncSessionLocal() as db:
@@ -86,6 +88,7 @@ async def test_reminder_job_idempotent_runs_once():
 
     try:
         async with AsyncSessionLocal() as db:
+            await set_rls_context(db, user_id=pat["user_id"], role="patient")
             appt = await appt_service.book_appointment(db, p, doctor_id=doc["doctor_id"], start_time=target_slot)
 
         provider = LoggingNotificationProvider()

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.core.db import AsyncSessionLocal
+from app.core.db import AsyncSessionLocal, set_rls_context
 from app.core.deps import Principal
 from app.services import appointments as appt_service
 from app.services import time_blocks as tb_service
@@ -22,6 +22,7 @@ async def test_concurrent_booking_race_exactly_one_succeeds():
     try:
         async def attempt():
             async with AsyncSessionLocal() as db:
+                await set_rls_context(db, user_id=pat["user_id"], role="patient")
                 try:
                     await appt_service.book_appointment(
                         db, principal, doctor_id=doc["doctor_id"], start_time=slot
@@ -46,6 +47,7 @@ async def test_past_booking_policy_and_time_block_overlap():
     try:
         # Past booking rejected
         async with AsyncSessionLocal() as db:
+            await set_rls_context(db, user_id=pat["user_id"], role="patient")
             with pytest.raises(PastBookingError):
                 await appt_service.book_appointment(
                     db, pat_p, doctor_id=doc["doctor_id"], start_time=datetime.now(timezone.utc) - timedelta(hours=2)
@@ -54,13 +56,16 @@ async def test_past_booking_policy_and_time_block_overlap():
         # Book within 24h -> cancellation rejected by policy
         soon = (datetime.now(timezone.utc) + timedelta(hours=3)).replace(minute=0, second=0, microsecond=0)
         async with AsyncSessionLocal() as db:
+            await set_rls_context(db, user_id=pat["user_id"], role="patient")
             appt = await appt_service.book_appointment(db, pat_p, doctor_id=doc["doctor_id"], start_time=soon)
         async with AsyncSessionLocal() as db:
+            await set_rls_context(db, user_id=pat["user_id"], role="patient")
             with pytest.raises(CancellationPolicyError):
                 await appt_service.cancel_appointment(db, pat_p, appointment_id=appt["id"])
 
         # Doctor cannot create time block overlapping existing booked appointment
         async with AsyncSessionLocal() as db:
+            await set_rls_context(db, user_id=doc["user_id"], role="doctor")
             with pytest.raises(ConflictError):
                 await tb_service.create_time_block(
                     db, doc_p, start_time=soon, end_time=soon + timedelta(minutes=30), reason="Break"

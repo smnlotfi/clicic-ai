@@ -1,14 +1,22 @@
-import asyncio
 import json
 from typing import Any
 
 from app.agent.context import AgentContext
 from app.agent.llm.base import LLMClient
-from app.agent.tools import READ_ONLY_TOOLS, TOOL_SCHEMAS, execute_tool
+from app.agent.tools import TOOL_SCHEMAS, execute_tool
 from app.agent.tracing import Tracer
 
 MAX_ITERATIONS = 6
 MAX_TOOL_RESULT_CHARS = 4000
+
+
+def _safe_trace_input(raw_args: str) -> dict[str, Any]:
+    """Trace rows are not encrypted, so free-text medical fields must not be stored."""
+    try:
+        args = json.loads(raw_args or "{}")
+        return {"arguments": {k: ("[redacted]" if k == "reason" else v) for k, v in args.items()}}
+    except (json.JSONDecodeError, AttributeError):
+        return {"arguments": "[unparseable]"}
 
 
 async def run_agent_loop(
@@ -53,26 +61,21 @@ async def run_agent_loop(
             }
         )
 
-        # Execute read-only tools in parallel when safe (P4)
-        all_readonly = all(tc.name in READ_ONLY_TOOLS for tc in resp.tool_calls)
-
+        # Tools share one AsyncSession, which does not allow concurrent use: run in order
         async def _run_one(tc) -> tuple[str, str]:
             dedup_key = f"{ctx.run_id}:{tc.id}"
             if dedup_key in seen_tool_calls:
                 return tc.id, seen_tool_calls[dedup_key]
             if on_progress:
                 await on_progress(f"tool:{tc.name}")
-            async with tracer.step("tool_call", tc.name, {"arguments": tc.arguments[:300]}) as tst:
+            async with tracer.step("tool_call", tc.name, _safe_trace_input(tc.arguments)) as tst:
                 result = await execute_tool(tc.name, tc.arguments, ctx)
                 raw_out = json.dumps(result, ensure_ascii=False)[:MAX_TOOL_RESULT_CHARS]
                 tst.output_json = {"ok": result.get("ok", False)}
                 seen_tool_calls[dedup_key] = raw_out
                 return tc.id, raw_out
 
-        if all_readonly and len(resp.tool_calls) > 1:
-            results = await asyncio.gather(*(_run_one(tc) for tc in resp.tool_calls))
-        else:
-            results = [await _run_one(tc) for tc in resp.tool_calls]
+        results = [await _run_one(tc) for tc in resp.tool_calls]
 
         for tc_id, content in results:
             messages.append({"role": "tool", "tool_call_id": tc_id, "content": content})

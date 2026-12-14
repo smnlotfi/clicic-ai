@@ -6,7 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.core.config import Settings
-from app.core.db import AsyncSessionLocal
+from app.core.db import AsyncSessionLocal, set_rls_context
 from app.core.logging import redact_pii
 
 
@@ -55,6 +55,7 @@ def test_llm_deployment_resolution():
 async def test_db_constraints_overlap_past_and_cancelled():
     """Requires running PostgreSQL with migration 0001 applied."""
     async with AsyncSessionLocal() as db:
+        await set_rls_context(db, user_id=None, role="system")
         doc_user_id = uuid.uuid4()
         pat_user_id = uuid.uuid4()
         doc_id = uuid.uuid4()

@@ -27,8 +27,10 @@ _CONSERVATIVE_FALLBACK_RE = re.compile(
 def normalize_text(text: str) -> str:
     text = text.translate(_PERSIAN_DIGIT_MAP).translate(_ARABIC_CHAR_MAP)
     text = _DIACRITICS_RE.sub(" ", text)
+    text = text.replace("’", "'").replace("‘", "'")
     text = _SPACE_RE.sub(" ", text).strip().lower()
-    return text
+    # "می‌خوام", "می خوام" and "میخوام" must match the same keyword
+    return re.sub(r"(?<!\S)(ن?می) ", r"\1", text)
 
 
 def is_persian(text: str) -> bool:
@@ -59,8 +61,11 @@ class GuardrailResult:
 
 def check_keyword_layer(text: str) -> GuardrailResult | None:
     norm = normalize_text(text)
-    for kw in _KEYWORDS["en"] + _KEYWORDS["fa"]:
-        if normalize_text(kw) in norm:
+    for lang, kw in [(lang, kw) for lang in ("en", "fa") for kw in _KEYWORDS[lang]]:
+        needle = re.escape(normalize_text(kw))
+        # English needs a left word boundary ("keystroke"); Persian takes suffixes and prefixes
+        pattern = rf"(?<![a-z]){needle}" if lang == "en" else needle
+        if re.search(pattern, norm):
             GUARDRAIL_TRIGGERS_TOTAL.labels(layer="keyword").inc()
             return GuardrailResult(triggered=True, layer="keyword", reason=f"Matched keyword: {kw}")
     return None
