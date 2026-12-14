@@ -1,0 +1,20 @@
+#!/bin/sh
+set -e
+
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
+    DO \$\$
+    BEGIN
+        IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'clinic_app') THEN
+            CREATE ROLE clinic_app WITH LOGIN PASSWORD '${CLINIC_APP_PASSWORD}'
+                NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+        END IF;
+    END
+    \$\$;
+
+    GRANT CONNECT ON DATABASE ${POSTGRES_DB} TO clinic_app;
+    GRANT USAGE ON SCHEMA public TO clinic_app;
+    ALTER DEFAULT PRIVILEGES FOR ROLE ${POSTGRES_USER} IN SCHEMA public
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO clinic_app;
+    ALTER DEFAULT PRIVILEGES FOR ROLE ${POSTGRES_USER} IN SCHEMA public
+        GRANT USAGE, SELECT ON SEQUENCES TO clinic_app;
+EOSQL

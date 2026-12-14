@@ -1,0 +1,35 @@
+from app.models.base import Base
+from app.models.clinic import (
+    AgentRun,
+    AgentStep,
+    Appointment,
+    AppointmentSummary,
+    ChannelIdentity,
+    ClinicInfo,
+    Conversation,
+    Doctor,
+    Message,
+    Notification,
+    Patient,
+    TimeBlock,
+    User,
+    WorkingHour,
+)
+
+__all__ = [
+    "Base",
+    "User",
+    "Doctor",
+    "Patient",
+    "WorkingHour",
+    "Appointment",
+    "TimeBlock",
+    "AppointmentSummary",
+    "ClinicInfo",
+    "Conversation",
+    "Message",
+    "AgentRun",
+    "AgentStep",
+    "ChannelIdentity",
+    "Notification",
+]
